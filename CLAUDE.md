@@ -1,89 +1,65 @@
 # 날고적고 (FlyRecord) — Claude Code 컨텍스트
 
+> 이 파일은 **오래 유지되는 규칙·구조만** 담는다. 날짜별 상세 이력은 `WORKLOG.md`,
+> 진행 중 할 일은 `다음-작업.md`를 볼 것. 상태가 바뀌면 아래 "현재 상태" 한 줄만 갱신.
+
 ## 프로젝트 개요
-- 제주항공 기장용 파일럿 로그북 PWA + Android/iOS 앱
-- Single-file SPA: `www/index.html` (앱 번들), `index.html` (Netlify 웹)
-- Firebase Auth + Firestore, Capacitor v8
+- 제주항공 승무원용 파일럿 로그북 앱 (Capacitor v8, iOS + Android)
+- 앱 본체: `www/index.html` 한 파일짜리 SPA (iOS/Android 공통 번들)
+- Firebase Auth(Google·이메일) + Firestore, CrewConnex 자동 가져오기는 Cloudflare Worker 경유
+- 제주항공 공식 앱 아님 — 홍보·스토어 문구에 항상 명시
+
+## 현재 상태 (2026-11-17)
+- 🍎 App Store **1.0.2 (빌드 9)** 판매 중 · 🤖 Google Play **1.0.2 (vc 6)** 프로덕션 공개
+- 남은 것: 마케팅 사이트(rufnekcrew.com) 반영 여부 확인
 
 ---
 
-## ⚠️ 절대 규칙
-- **Netlify 배포 금지** (June 17 이후만 가능)
-- GitHub push만 가능
-- `www/index.html`은 대용량 → macOS에서는 직접 편집 가능
+## ⚠️ 배포 규칙 (반드시 지킬 것)
+1. **스토어는 애플·구글 항상 같은 최신 버전으로 동시에 공개.** 한쪽만 먼저 공개 금지.
+   - 두 번들의 `www/` 내용이 바이트 단위로 같은지 검증 후 제출.
+   - 버전 올릴 때 양쪽 함께: iOS `MARKETING_VERSION`/`CURRENT_PROJECT_VERSION`
+     (`ios/App/App.xcodeproj/project.pbxproj`), Android `versionName`/`versionCode`
+     (`android/app/build.gradle`).
+2. **git push ≠ 배포.** Worker는 `cd workers && npx wrangler deploy`를 따로 해야 반영됨.
+   배포 후 `npx wrangler deployments status`로 서빙 버전 확인.
+3. 출시는 수동(releaseType=MANUAL) — 승인돼도 "출시/게시" 버튼 전엔 공개 안 됨.
+4. 서비스 계정 JSON·App Store Connect `.p8` 키는 **저장소 밖**에 두고 절대 커밋 금지
+   (`*-sa.json`은 gitignore됨).
+
+## 빌드·제출 방법
+- **iOS** (macOS): `npx cap sync ios` → Xcode 아카이브 → export → `xcrun altool --upload-app`
+  → App Store Connect API로 버전 생성·빌드 연결·심사 제출. `ios/App/App.xcworkspace`로 열 것(CocoaPods).
+  심사 상태 조회: `python3 -I review-status.py`
+- **Android**: `npx cap sync android` → AAB 빌드 → `scripts/play_api.py upload`로 업로드·프로덕션 제출
+  (`play_api.py test`는 읽기 전용 확인).
+- 실기기 개발빌드(iOS): Debug 빌드 → `xcrun devicectl device install` (USB 연결).
 
 ---
 
-## 현재 상태 (2026-06-16 기준)
-
-### Android — 완료 ✅
-- Google 로그인 (네이티브 Capacitor 플러그인) + 이메일/비밀번호 로그인·회원가입
-- Cloudflare Workers CC 동기화 서버
-- 출력 기능: 인페이지 오버레이 + Android PrintManager Bridge
-- 아이콘/스플래시 적용 완료 (스플래시는 영상 — `splash-intro.mp4`)
-- 로그인 화면 배경 영상 (`auth-bg.mp4`, 루프)
-- UI 버그 수정 완료 (홀수행, 프로필 아이콘, T/O 카운트 등)
-
-### iOS — 다음 작업 🔧
-맥북에서 시작:
-```bash
-git clone https://github.com/rufnek737/pilot-logbook.git
-cd pilot-logbook
-npm install
-npx cap sync ios
-npx cap open ios
+## 파일 구조 (주요)
 ```
-
-#### iOS 필수 체크리스트
-1. **GoogleService-Info.plist** — Firebase Console에서 iOS 앱용 다운로드
-   → `ios/App/App/GoogleService-Info.plist` 에 배치
-2. **URL Scheme** — Xcode Info.plist에 `REVERSED_CLIENT_ID` 등록
-3. **Signing** — Xcode > Signing & Capabilities > Team 설정
-4. **인쇄 기능** — iOS WKWebView에서 `window.print()` 동작 확인
-   (안 되면 iOS용 PrintBridge 구현 필요 — Android는 `MainActivity.java`의
-   `PrintBridge` JS Interface로 해결, iOS는 `WKWebView` printing 또는
-   `UIPrintInteractionController` 네이티브 브릿지 필요)
-5. **Bundle ID** — `com.rufnekcrew.flylog` 확인
-6. **스플래시/로그인 영상** — `www/splash-intro.mp4`, `www/auth-bg.mp4`가
-   WKWebView `<video autoplay muted playsinline>`에서 자동재생되는지 확인
-   (iOS는 보통 무음+playsinline 조건이면 자동재생 허용됨)
-
----
-
-## 남은 작업 (전체)
-- [ ] iOS 빌드 및 테스트
-- [x] 이메일/비밀번호 로그인 추가 (2026-06-16 완료)
-- [ ] 디버그 alert 제거 (`[디버그]` 검색)
-- [ ] Release APK/IPA 빌드 (서명)
-
----
-
-## 파일 구조
+www/index.html          ← 앱 본체 (여기만 수정)
+www/splash-intro.mp4    ← 스플래시 영상 (1회)
+www/auth-bg.mp4         ← 로그인 배경 영상 (루프)
+index.html              ← 구 Netlify 웹 버전, 오래돼 사용 안 함 (정리 대상)
+android/app/src/main/java/com/rufnek/pilotlogbook/MainActivity.java  ← Android PrintBridge
+ios/App/App/PrintViewController.swift   ← iOS 인쇄 (UIMarkupTextPrintFormatter)
+workers/crewconnex.js   ← CrewConnex 동기화 Worker (+ crewconnex.test.js)
+scripts/play_api.py     ← Google Play 업로드 자동화
+review-status.py        ← App Store 심사 상태 조회
+WORKLOG.md / 다음-작업.md ← 이력 / 할 일
 ```
-pilot-logbook/
-├── www/index.html          ← 앱 번들 (Android/iOS 공통)
-├── www/splash-intro.mp4    ← 스플래시 영상 (UI 인트로 포함, 1회 재생)
-├── www/auth-bg.mp4         ← 로그인 화면 배경 영상 (루프, UI 없음)
-├── index.html              ← 웹(Netlify) 버전
-├── android/                ← Capacitor Android
-│   └── app/src/main/java/com/rufnek/pilotlogbook/MainActivity.java  ← PrintBridge 포함
-├── ios/                    ← Capacitor iOS
-├── workers/crewconnex.js   ← Cloudflare Workers (배포 완료)
-├── assets/icon.png         ← 1024x1024 아이콘 소스
-├── assets/splash.png       ← 2732x2732 스플래시 소스(정지 이미지, 참고용)
-├── apply_icons.py          ← assets/icon.png, splash.png → Android 전체 사이즈 배포
-└── WORKLOG.md              ← 상세 작업 이력
-```
-
----
+- 루트의 `fix_*.py`, `show_*.py` 등은 과거 일회성 패치 스크립트.
+- 마케팅 사이트는 별도 레포 `rufnekcrew-site` (루트에서 `npm run build` → `npx wrangler deploy`).
 
 ## 기술 스택
 | 항목 | 값 |
 |------|-----|
 | Firebase Project | pilot-logbook-22bb8 |
-| Bundle ID | com.rufnekcrew.flylog (iOS) / com.rufnek.pilotlogbook (Android, Play 고정) |
+| iOS Bundle ID | com.rufnekcrew.flylog |
+| Android applicationId | com.rufnek.pilotlogbook (Play 고정, 변경 불가) |
 | Capacitor | v8 |
 | Google Auth | @codetrix-studio/capacitor-google-auth@3.4.0-rc.4 |
-| Android SHA-1 (debug) | 5E:24:89:C7:DF:B2:50:B5:73:2B:7E:12:E2:E4:38:D4:E0:75:B0:E9 |
 | Workers URL | https://crewconnex.tae26001.workers.dev |
 | GitHub | https://github.com/rufnek737/pilot-logbook (Private) |
