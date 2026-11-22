@@ -27,6 +27,13 @@
 4. 서비스 계정 JSON·App Store Connect `.p8` 키는 **저장소 밖**에 두고 절대 커밋 금지
    (`*-sa.json`은 gitignore됨).
 
+## 🏁 "오늘 마무리 하자" 규칙
+사용자가 (특히 폰/클라우드 세션에서) **"오늘 마무리 하자"**라고 하면:
+1. 그날 세션에서 바뀐 내용을 `README.md`의 "작업 마무리 기록" **맨 위에** 날짜(YYYY-MM-DD) 항목으로 추가
+   (무엇을 바꿨는지·남은 것, 짧게 bullet).
+2. 현재 상태가 바뀌었으면 이 파일의 "현재 상태"도 갱신.
+3. 모든 변경을 커밋하고 현재 작업 브랜치로 **푸시**까지 완료한 뒤 결과 보고.
+
 ## 빌드·제출 방법
 - **iOS** (macOS): `npx cap sync ios` → Xcode 아카이브 → export → `xcrun altool --upload-app`
   → App Store Connect API로 버전 생성·빌드 연결·심사 제출. `ios/App/App.xcworkspace`로 열 것(CocoaPods).
