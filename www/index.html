@@ -1649,7 +1649,7 @@
       <div class="billing-overview-remaining" id="billingOverviewRemaining">50편 남음</div>
     </button>
     <div style="position:relative;margin-bottom:12px">
-      <input type="search" id="searchInput" placeholder="🔍  메모·편명·공항·날짜 검색..." autocomplete="off"
+      <input type="search" id="searchInput" placeholder="🔍  메모·편명·공항·날짜·사번 검색..." autocomplete="off"
         oninput="renderFlights()" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}"
         style="width:100%;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:10px 16px 10px 40px;color:var(--text1);font-size:13px;outline:none;-webkit-appearance:none;appearance:none"/>
       <svg style="position:absolute;left:14px;top:50%;transform:translateY(-50%);opacity:.4;pointer-events:none" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -4615,7 +4615,7 @@ function renderFlights() {
   // 검색 중이면 전체 표시 (페이지네이션 없음)
   const q = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
   if (q) {
-    const visible = flights.filter(f => [f.date, f.flight, f.dep, f.arr, f.acType, f.reg, f.dutyCode, getCrewInfo(f), getPersonalMemo(f)]
+    const visible = flights.filter(f => [f.date, f.flight, f.dep, f.arr, f.acType, f.reg, f.dutyCode, getCrewInfo(f), f.crewEmpNos, getPersonalMemo(f)]
         .map(v => (v||'').toLowerCase()).some(v => v.includes(q)));
     const countEl = document.getElementById('searchCount');
     if (countEl) { countEl.textContent = `${visible.length}건`; countEl.style.display = 'block'; }
@@ -5508,6 +5508,11 @@ function saveEntry() {
     }
   } else {
     entry.source = 'manual';
+    // CrewConnex에서 한 편씩 가져온 경우: 폼에 없는 편조 사번(검색용)을 붙인다
+    if (_ccPendingImportFlight) {
+      const empNos = _buildCrewEmpNos(_ccPendingImportFlight.crew);
+      if (empNos) entry.crewEmpNos = empNos;
+    }
     flights.push(entry);
   }
 
@@ -6200,6 +6205,11 @@ async function loginCrewConnex() {
   }
 }
 
+// 편조 사번 목록(검색용, 화면엔 표시 안 함) — "12345 23456"
+function _buildCrewEmpNos(crew) {
+  return (crew || []).map(c => String(c.empNo || '').trim()).filter(Boolean).join(' ');
+}
+
 function _buildCrewStr(crew) {
   return (crew || []).filter(c => c.name)
     .map(c => `${c.position ? c.position + ': ' : ''}${c.name}`)
@@ -6449,6 +6459,7 @@ function _mergeCrewConnexFlight(f, previous) {
     dutyCodeManual: false,
     crewInfo,
     remarks: crewInfo, // 구버전 호환용 편조 사본
+    crewEmpNos: _buildCrewEmpNos(f.crew) || previous?.crewEmpNos || '',
     night: previous?.night || '',
     // 계기시간: 사용자가 이미 입력/수정한 값은 보존하고, 비어 있으면 앱 백엔드의
     // air flight time 기반 자동 산출값(5분 내림)을 채운다.
@@ -6470,6 +6481,7 @@ async function importSelectedFlights() {
 
   let added = 0;
   let updated = 0;
+  let backfilled = 0;
   const newImports = [];
 
   for (const i of idxs) {
@@ -6481,7 +6493,14 @@ async function importSelectedFlights() {
       const changed = CC_AUTO_FIELDS.some(field =>
         _ccCompareValue(_ccAutoFieldValue(previous, field.key)) !== _ccCompareValue(_ccAutoFieldValue(merged, field.key))
       );
-      if (!changed) continue;
+      if (!changed) {
+        // 사번 검색 도입 전에 가져온 편: 다른 변경이 없어도 사번만 조용히 채운다
+        if (merged.crewEmpNos && merged.crewEmpNos !== (previous.crewEmpNos || '')) {
+          flights[existingIdx] = { ...previous, crewEmpNos: merged.crewEmpNos };
+          backfilled++;
+        }
+        continue;
+      }
       flights[existingIdx] = merged;
       updated++;
     } else {
@@ -6501,6 +6520,7 @@ async function importSelectedFlights() {
   const parts = [];
   if (added) parts.push(`신규 ${added}편`);
   if (updated) parts.push(`변경 ${updated}편 적용`);
+  if (!parts.length && backfilled) parts.push(`사번 정보 ${backfilled}편 보완`);
   showToast(parts.length ? `동기화 완료 — ${parts.join(' · ')} ✈` : '적용할 변경이 없습니다');
 }
 
