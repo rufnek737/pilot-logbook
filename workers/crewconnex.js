@@ -663,9 +663,11 @@ export function parsePdcDutyInfo(info) {
 }
 
 // 앱 백엔드로 로스터(오늘 ±5일) + 비행별 flighttime 가져오기. 기존 {flights, crew} shape 반환.
-export async function fetchPdcRoster(username, password, fetchImpl = fetch, now = new Date()) {
-  const { auth, crewCode } = await pdcLogin(username, password, fetchImpl);
-  const { start, end } = rosterWindow(now);
+export async function fetchPdcRoster(username, password, fetchImpl = fetch, now = new Date(), range = null, preAuth = null) {
+  // preAuth({auth,crewCode})가 있으면 로그인을 건너뛰고 기존 세션을 재사용한다(과거 소급 시 반복 로그인 차단 회피).
+  const { auth, crewCode } = (preAuth && preAuth.auth && preAuth.crewCode) ? preAuth : await pdcLogin(username, password, fetchImpl);
+  // range({from,to})가 주어지면 그 범위로(과거 사번 소급용), 없으면 기존처럼 오늘 ±5일.
+  const { start, end } = (range && range.from && range.to) ? { start: range.from, end: range.to } : rosterWindow(now);
   const cal = await pdcRpc('getCalendarBlocks',
     { crewCode, dayDefinition: 'Base', blockType: 'PerDay', from: start, to: end }, auth, fetchImpl);
   const blocks = (cal && cal.calendarBlocks) || [];
@@ -786,30 +788,52 @@ export async function handleRequest(request, env = {}, dependencies = {}) {
       return fail(503, '가져오기 보안 설정을 확인 중입니다. 잠시 후 다시 시도해 주세요.', 'RATE_LIMIT_UNAVAILABLE');
     }
 
-    let password;
+    let password, bodyFrom, bodyTo, bodyAuth, bodyCrewCode, loginOnly;
     try {
       const requestBody = await request.text();
       if (new TextEncoder().encode(requestBody).byteLength > MAX_REQUEST_BYTES) {
         return fail(413, '요청 내용이 너무 큽니다.', 'REQUEST_TOO_LARGE');
       }
-      ({ username, password } = JSON.parse(requestBody || '{}'));
+      ({ username, password, from: bodyFrom, to: bodyTo, auth: bodyAuth, crewCode: bodyCrewCode, loginOnly }
+        = JSON.parse(requestBody || '{}'));
     } catch (_) {
       return fail(400, '잘못된 요청입니다.', 'INVALID_REQUEST');
     }
     username = typeof username === 'string' ? username.trim() : '';
     password = typeof password === 'string' ? password : '';
-    if (!username || !password || username.length > 128 || password.length > 256) {
+    // 과거 소급: 1회 로그인 세션(auth,crewCode) 재사용 → 반복 로그인 차단 회피.
+    const preAuth = (typeof bodyAuth === 'string' && bodyAuth && typeof bodyCrewCode === 'string' && bodyCrewCode)
+      ? { auth: bodyAuth, crewCode: bodyCrewCode } : null;
+    if (!preAuth && (!username || !password || username.length > 128 || password.length > 256)) {
       return fail(400, '아이디/비밀번호를 확인해 주세요.', 'INVALID_CREDENTIALS');
     }
 
+    // loginOnly: PDC 세션만 발급해 반환(과거 소급 전 1회 로그인용).
+    if (loginOnly === true) {
+      try {
+        const session = await pdcLogin(username, password, fetch);
+        return new Response(JSON.stringify({ auth: session.auth, crewCode: session.crewCode }), { status: 200, headers: cors });
+      } catch (e) {
+        if (e && (e.pdcLoginFailed || e.pdcCode === 401 || /login|password|crewmember|자격|인증/i.test(e.message || ''))) {
+          return fail(401, 'CrewConnex 로그인 실패 — 아이디/비밀번호를 확인해 주세요.', 'CREWCONNEX_LOGIN_FAILED');
+        }
+        console.log('[PDC_ERROR] ' + String((e && e.message) || e).slice(0, 160));
+        return fail(502, 'CrewConnex 연결 중 오류가 발생했습니다.', 'UPSTREAM_ERROR');
+      }
+    }
+
+    // 과거 사번 소급용 선택 범위(YYYY-MM-DD). 없으면 기존처럼 오늘 ±5일.
+    const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+    const range = (DATE_RE.test(bodyFrom || '') && DATE_RE.test(bodyTo || '')) ? { from: bodyFrom, to: bodyTo } : null;
+
     // CrewConnex 앱 백엔드(pdccrew2)로 가져오기 — flighttime(계기시간) 포함. 단일 백엔드.
     try {
-      const parsed = await fetchPdcRoster(username, password);
+      const parsed = await fetchPdcRoster(username, password, fetch, new Date(), range, preAuth);
       if (parsed.flights.length > 0) return ok(parsed);
-      return fail(404, '로그인 성공, 최근 5일 이내 비행을 찾을 수 없습니다.', 'NO_RECENT_FLIGHTS');
+      return fail(404, range ? '해당 기간에 비행이 없습니다.' : '로그인 성공, 최근 5일 이내 비행을 찾을 수 없습니다.', 'NO_RECENT_FLIGHTS');
     } catch (e) {
       if (e && (e.pdcLoginFailed || e.pdcCode === 401 || /login|password|crewmember|자격|인증/i.test(e.message || ''))) {
-        return fail(401, 'CrewConnex 로그인 실패 — 아이디/비밀번호를 확인해 주세요.', 'CREWCONNEX_LOGIN_FAILED');
+        return fail(401, 'CrewConnex 세션이 만료되었습니다. 다시 시도해 주세요.', 'CREWCONNEX_LOGIN_FAILED');
       }
       console.log('[PDC_ERROR] ' + String((e && e.message) || e).slice(0, 160));
       return fail(502, 'CrewConnex 연결 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.', 'UPSTREAM_ERROR');

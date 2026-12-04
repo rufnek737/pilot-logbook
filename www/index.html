@@ -1297,6 +1297,32 @@
     .rc-day.rc-edge.rc-start.rc-end { border-radius: 8px; }
     .rc-day.rc-today:not(.rc-edge) { box-shadow: inset 0 0 0 1px var(--accent); }
 
+    /* ── Onboarding Tour (앱 둘러보기) ── */
+    #tourOverlay { position: fixed; inset: 0; z-index: 12000; display: none; }
+    #tourOverlay.show { display: block; }
+    #tourSpot {
+      position: absolute; border-radius: 12px;
+      box-shadow: 0 0 0 9999px rgba(0,0,0,0.88);
+      outline: 2px solid var(--accent); outline-offset: 2px;
+      pointer-events: none; transition: all .25s ease;
+    }
+    #tourTip {
+      position: absolute; box-sizing: border-box;
+      width: min(320px, calc(100vw - 32px));
+      background: var(--surface); color: var(--text1);
+      border: 1px solid var(--border); border-radius: 14px;
+      padding: 16px 18px; box-shadow: 0 14px 44px rgba(0,0,0,0.45);
+      transition: top .25s ease, left .25s ease;
+    }
+    #tourTip .tour-title { font-size: 15px; font-weight: 800; margin-bottom: 7px; }
+    #tourTip .tour-text { font-size: 13px; line-height: 1.65; color: var(--text2); }
+    #tourTip .tour-nav { display: flex; align-items: center; justify-content: space-between; margin-top: 16px; gap: 10px; }
+    #tourTip .tour-step { font-size: 11px; color: var(--text3); flex-shrink: 0; }
+    #tourTip .tour-btns { display: flex; gap: 8px; }
+    .tour-btn { padding: 8px 14px; border-radius: 9px; font-size: 13px; font-weight: 700; cursor: pointer; border: 1px solid var(--border); background: var(--surface2); color: var(--text1); }
+    .tour-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .tour-skip { position: absolute; top: 12px; right: 14px; background: none; border: none; color: var(--text3); font-size: 12px; cursor: pointer; padding: 4px; }
+
     /* ── CrewConnex Modal ── */
     .cc-flight-item {
       background: var(--surface2);
@@ -1619,6 +1645,8 @@
     <div class="drawer-group-title">계정</div>
     <button class="drawer-item" onclick="drawerRun(() => PilotLogbookBilling.open())"><span class="drawer-ico">✈️</span><span>이용권 현황</span></button>
     <button class="drawer-item" onclick="drawerRun(openAccountMenu)"><span class="drawer-ico">👤</span><span>계정 및 도움말</span></button>
+    <button class="drawer-item" onclick="drawerRun(startTour)"><span class="drawer-ico">📖</span><span>앱 둘러보기</span></button>
+    <button class="drawer-item" onclick="drawerRun(showWhatsNew)"><span class="drawer-ico">✨</span><span>새 기능 보기</span></button>
   </nav>
 </div>
 
@@ -2243,6 +2271,40 @@
   </div>
 </div>
 
+<!-- What's New (버전 업데이트 안내) -->
+<div class="modal-overlay" id="whatsNewOverlay" onclick="if(event.target===this)closeWhatsNew()">
+  <div class="modal">
+    <div class="modal-handle"></div>
+    <div class="modal-header">
+      <div class="modal-title" id="whatsNewTitle">✨ 새로운 기능</div>
+      <button class="modal-close" onclick="closeWhatsNew()">✕</button>
+    </div>
+    <div class="modal-body">
+      <ul class="billing-benefits" id="whatsNewList"></ul>
+      <div class="billing-notice-actions">
+        <button class="submit-btn" style="width:100%" onclick="closeWhatsNew()">확인</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Onboarding Tour (앱 둘러보기) -->
+<div id="tourOverlay" onclick="if(event.target===this)tourNext()">
+  <div id="tourSpot"></div>
+  <div id="tourTip">
+    <button class="tour-skip" onclick="endTour()">건너뛰기 ✕</button>
+    <div class="tour-title" id="tourTitle"></div>
+    <div class="tour-text" id="tourText"></div>
+    <div class="tour-nav">
+      <span class="tour-step" id="tourStep"></span>
+      <div class="tour-btns">
+        <button class="tour-btn" id="tourPrev" onclick="tourPrev()">이전</button>
+        <button class="tour-btn primary" id="tourNext" onclick="tourNext()">다음</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- CrewConnex subscription modal -->
 <div class="modal-overlay" id="billingModalOverlay" onclick="if(event.target===this)PilotLogbookBilling.close()">
   <div class="modal" style="max-height:82vh">
@@ -2720,7 +2782,7 @@ async function signInWithGoogle() {
       });
       const googleLogin = await SocialLogin.login({
         provider: 'google',
-        options: { scopes: ['profile', 'email'] },
+        options: {},
       });
       const idToken = googleLogin && googleLogin.result && googleLogin.result.idToken;
       if (!idToken) throw new Error('Google 인증 토큰을 받지 못했습니다. 다시 시도해 주세요.');
@@ -2793,6 +2855,158 @@ function closeInfoPage() {
 
 function contactSupport() {
   window.location.href = 'mailto:info@rufnekcrew.com?subject=Pilot%20Logbook%20문의';
+}
+
+// ─── What's New (버전 업데이트 안내) ────────────────────────────────
+// 앱 버전이 바뀔 때 기존 사용자에게만 1회 안내한다(신규 설치엔 안 띄움).
+// ⚠ 스토어에 올릴 때 이 값을 build.gradle versionName / iOS 버전과 반드시 일치시킬 것.
+const APP_VERSION = '1.0.3';
+const SEEN_VERSION_KEY = 'pilotLogbookSeenVersion';
+const WHATS_NEW = {
+  '1.0.3': [
+    '비행 검색에서 편조 <b>사번</b>으로도 검색할 수 있어요. 검색창에 사번을 입력해 보세요.',
+    '오류 수정 및 안정화 작업을 진행했습니다.',
+  ],
+};
+let _whatsNewChecked = false;
+
+function maybeShowWhatsNew(hasData) {
+  if (_whatsNewChecked) return;
+  _whatsNewChecked = true;
+  let seen = null;
+  try { seen = localStorage.getItem(SEEN_VERSION_KEY); } catch (e) {}
+  const record = () => { try { localStorage.setItem(SEEN_VERSION_KEY, APP_VERSION); } catch (e) {} };
+  if (seen === APP_VERSION) return;              // 이미 이 버전 안내를 봄
+  if (seen === null && !hasData) { record(); return; } // 신규 설치(기존 데이터 없음) → 안 띄움
+  if (!(WHATS_NEW[APP_VERSION] || []).length) { record(); return; } // 안내할 내용 없음
+  showWhatsNew();
+  record();
+}
+
+function showWhatsNew() {
+  const items = WHATS_NEW[APP_VERSION] || [];
+  if (!items.length) return;
+  document.getElementById('whatsNewList').innerHTML = items.map(t => `<li>${t}</li>`).join('');
+  document.getElementById('whatsNewTitle').textContent = `✨ 새로운 기능 (v${APP_VERSION})`;
+  document.getElementById('whatsNewOverlay').classList.add('show');
+  syncBodyScrollLock();
+}
+
+function closeWhatsNew() {
+  document.getElementById('whatsNewOverlay').classList.remove('show');
+  syncBodyScrollLock();
+}
+
+// ─── Onboarding Tour (앱 둘러보기) ─────────────────────────────────
+const TOUR_SEEN_KEY = 'pilotLogbookTourSeen';
+const TOUR_STEPS = [
+  { sel: '#drawerBtn', title: '☰ 전체 메뉴', text: '통계·업로드·크루 커넥스·출력·기록 점검·이용권·계정이 모두 이 메뉴 안에 있어요.' },
+  { sel: '#userChip', title: '👤 계정 및 도움말', text: '프로필, 자주 묻는 질문, 문의하기, 로그아웃을 여기서 볼 수 있어요.' },
+  { sel: '#themeToggle', title: '🌙 테마 전환', text: '밝은 화면과 어두운 화면을 바꿉니다.' },
+  { sel: '.stats-bar', title: '📊 비행시간 요약', text: '총 비행시간·PIC·야간·계기·최근 90일 등을 한눈에 봅니다.' },
+  { sel: '#tab-logbook .section-header .add-btn[onclick="openCrewConnex()"]', title: '🌐 크루 커넥스', text: 'CrewConnex에 로그인하면 비행 기록을 자동으로 가져옵니다.' },
+  { sel: '#tab-logbook .section-header .add-btn[onclick="openModal()"]', title: '＋ 직접 입력', text: '비행을 직접 입력하거나 수정할 수 있어요.' },
+  { sel: '#billingOverviewCard', title: '✈️ 자동 가져오기 현황', text: '무료 50편 중 남은 횟수와 이용권 상태를 보여줍니다.' },
+  { sel: '#searchInput', title: '🔍 검색', text: '메모·편명·공항·날짜, 그리고 편조 사번으로도 검색할 수 있어요.' },
+  { sel: '.fab', title: '＋ 빠른 추가', text: '화면 어디서든 이 버튼으로 비행을 빠르게 추가하세요.' },
+];
+let _tourIdx = 0;
+
+function startTour() {
+  if (typeof switchTab === 'function') switchTab('logbook');
+  document.getElementById('tourOverlay').classList.add('show');
+  window.addEventListener('resize', _tourReposition);
+  setTimeout(() => _showTourAt(0, 1), 250); // 탭 전환·레이아웃 안정 후
+}
+
+function endTour() {
+  document.getElementById('tourOverlay').classList.remove('show');
+  window.removeEventListener('resize', _tourReposition);
+  try { localStorage.setItem(TOUR_SEEN_KEY, '1'); } catch (e) {}
+}
+
+// idx에서 dir(+1/-1) 방향으로 화면에 보이는 다음 단계를 찾는다(숨김 요소는 건너뜀).
+// position:fixed 요소는 offsetParent가 null이므로 크기(rect)로 가시성을 판정한다.
+function _tourTargetIdx(idx, dir) {
+  while (idx >= 0 && idx < TOUR_STEPS.length) {
+    const el = document.querySelector(TOUR_STEPS[idx].sel);
+    if (el) {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) return idx;
+    }
+    idx += dir;
+  }
+  return -1;
+}
+
+function _showTourAt(idx, dir) {
+  const t = _tourTargetIdx(idx, dir);
+  if (t === -1) { endTour(); return; }
+  _tourIdx = t;
+  const el = document.querySelector(TOUR_STEPS[t].sel);
+  el.scrollIntoView({ block: 'center', behavior: 'auto' });
+  requestAnimationFrame(() => setTimeout(() => _placeTour(t), 60));
+}
+
+function _placeTour(idx) {
+  const step = TOUR_STEPS[idx];
+  const el = document.querySelector(step.sel);
+  if (!el) { endTour(); return; }
+  const r = el.getBoundingClientRect();
+  const pad = 6;
+  const spot = document.getElementById('tourSpot');
+  spot.style.top = (r.top - pad) + 'px';
+  spot.style.left = (r.left - pad) + 'px';
+  spot.style.width = (r.width + pad * 2) + 'px';
+  spot.style.height = (r.height + pad * 2) + 'px';
+
+  document.getElementById('tourTitle').textContent = step.title;
+  document.getElementById('tourText').textContent = step.text;
+  document.getElementById('tourStep').textContent = `${idx + 1} / ${TOUR_STEPS.length}`;
+  document.getElementById('tourPrev').style.visibility = (idx === 0) ? 'hidden' : 'visible';
+  document.getElementById('tourNext').textContent = (_tourTargetIdx(idx + 1, 1) === -1) ? '완료' : '다음';
+
+  const tip = document.getElementById('tourTip');
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const tipH = tip.offsetHeight || 150;
+  const tipW = tip.offsetWidth || Math.min(320, vw - 32);
+  let top;
+  const below = r.bottom + 12;
+  if (below + tipH <= vh - 12) top = below;
+  else {
+    const above = r.top - 12 - tipH;
+    top = (above >= 12) ? above : Math.max(12, (vh - tipH) / 2);
+  }
+  let left = r.left + r.width / 2 - tipW / 2;
+  left = Math.max(16, Math.min(left, vw - tipW - 16));
+  tip.style.top = top + 'px';
+  tip.style.left = left + 'px';
+}
+
+function _tourReposition() {
+  if (document.getElementById('tourOverlay').classList.contains('show')) _placeTour(_tourIdx);
+}
+
+function tourNext() { _showTourAt(_tourIdx + 1, 1); }
+function tourPrev() { if (_tourIdx > 0) _showTourAt(_tourIdx - 1, -1); }
+
+// 검색 입력 중 바깥을 누르면 키보드를 내린다(엔터 외에도). 입력창 자체를 누르면 유지.
+document.addEventListener('pointerdown', (e) => {
+  const si = document.getElementById('searchInput');
+  if (si && document.activeElement === si && !si.contains(e.target)) si.blur();
+}, true);
+
+// 로그인·첫 동기화 후 1회: 투어 미시청이면 투어, 아니면 버전 안내(둘 중 하나만)
+let _startupGuidesDone = false;
+function runStartupGuides(hasData) {
+  if (_startupGuidesDone) return;
+  _startupGuidesDone = true;
+  let tourSeen = null;
+  try { tourSeen = localStorage.getItem(TOUR_SEEN_KEY); } catch (e) {}
+  setTimeout(() => {
+    if (!tourSeen) startTour();
+    else maybeShowWhatsNew(hasData);
+  }, 500);
 }
 
 async function signOutUser() {
@@ -2874,7 +3088,7 @@ async function reauthenticateForAccountDeletion(user) {
       });
       const googleLogin = await SocialLogin.login({
         provider: 'google',
-        options: { scopes: ['profile', 'email'] },
+        options: {},
       });
       const idToken = googleLogin && googleLogin.result && googleLogin.result.idToken;
       if (!idToken) throw new Error('Google 인증 토큰을 받지 못했습니다. 다시 시도해 주세요.');
@@ -3113,11 +3327,13 @@ function subscribeToFirestore(uid) {
       if (_snapChanged || (!hasCloudCareer && careerEntries.length > 0)) saveData(); // 마이그레이션·기존 로컬 경력 업로드
       const t = new Date().toLocaleTimeString('ko-KR', {hour:'2-digit', minute:'2-digit'});
       setSyncStatus('✓ ' + t + ' 동기화됨');
+      runStartupGuides(flights.length > 0 || careerEntries.length > 0);
     } else {
       // Firestore 문서 없음 → 로컬 데이터 올리기
       if (flights.length > 0 || careerEntries.length > 0) saveToFirestore(uid);
       else renderFlights();
       setSyncStatus('✓ 준비 완료');
+      runStartupGuides(flights.length > 0 || careerEntries.length > 0);
     }
   }, err => {
     console.error('Firestore 리스너 오류:', err);
@@ -3322,6 +3538,21 @@ const CAREER_STORAGE_KEY = 'pilotLogbookCareerEntries';
 
 function getCrewInfo(f) {
   return (f && (f.crewInfo ?? f.remarks)) || '';
+}
+
+// 사번 검색 시, 표시용 편조 문자열에서 일치하는 승무원 이름을 하이라이트한다.
+// crewInfo("직책: 이름 / ...")와 crewEmpNos("사번 사번 ...")는 같은 crew 배열·같은 순서로 만들어진다.
+function _crewInfoHtml(crewInfo, crewEmpNos, digits) {
+  if (!digits || digits.length < 4) return escHtml(crewInfo);
+  const names = crewInfo.split(' / ');
+  const emps = (crewEmpNos || '').trim() ? crewEmpNos.trim().split(/\s+/) : [];
+  // 두 목록 길이가 같을 때만 위치 기반으로 안전하게 매칭 (아니면 하이라이트 없이 그대로)
+  if (!emps.length || emps.length !== names.length) return escHtml(crewInfo);
+  return names.map((tok, i) =>
+    emps[i].replace(/\D/g, '').includes(digits)
+      ? `<mark style="background:var(--accent);color:#fff;border-radius:4px;padding:1px 5px;font-weight:700">${escHtml(tok)}</mark>`
+      : escHtml(tok)
+  ).join(' / ');
 }
 
 function getPersonalMemo(f) {
@@ -4615,16 +4846,29 @@ function renderFlights() {
   // 검색 중이면 전체 표시 (페이지네이션 없음)
   const q = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
   if (q) {
-    const visible = flights.filter(f => [f.date, f.flight, f.dep, f.arr, f.acType, f.reg, f.dutyCode, getCrewInfo(f), f.crewEmpNos, getPersonalMemo(f)]
-        .map(v => (v||'').toLowerCase()).some(v => v.includes(q)));
+    // 사번: 구분기호와 무관하게 숫자만으로 부분검색(예: "1903" = 입사 연·월 → 동기 찾기)
+    const qDigits = q.replace(/\D/g, '');
+    const visible = flights.filter(f => {
+      const matched = [f.date, f.flight, f.dep, f.arr, f.acType, f.reg, f.dutyCode, getCrewInfo(f), f.crewEmpNos, getPersonalMemo(f)]
+        .map(v => (v || '').toLowerCase()).some(v => v.includes(q));
+      if (matched) return true;
+      if (qDigits.length >= 4) {
+        return (f.crewEmpNos || '').split(/\s+/).some(e => e.replace(/\D/g, '').includes(qDigits));
+      }
+      return false;
+    });
     const countEl = document.getElementById('searchCount');
     if (countEl) { countEl.textContent = `${visible.length}건`; countEl.style.display = 'block'; }
     if (!visible.length) {
-      el.innerHTML = `<div class="empty-state"><span class="empty-icon">🔍</span><div class="empty-title">"${q}" 검색 결과 없음</div></div>`;
+      const empNoCount = flights.filter(f => (f.crewEmpNos || '').trim()).length;
+      const empNoHint = (qDigits.length >= 4 && empNoCount === 0)
+        ? `<div style="font-size:12px;color:var(--text3);margin-top:10px;line-height:1.65;max-width:280px">편조 사번이 저장된 비행이 없습니다.<br>사번 검색은 이 버전으로 <b>CrewConnex에서 새로 가져온 비행</b>에만 적용돼요. 최신 비행을 다시 가져와 보세요.</div>`
+        : '';
+      el.innerHTML = `<div class="empty-state"><span class="empty-icon">🔍</span><div class="empty-title">"${q}" 검색 결과 없음</div>${empNoHint}</div>`;
       document.getElementById('monthNav').style.display = 'none';
       updateStats(); return;
     }
-    el.innerHTML = visible.sort(compareFlightsDesc).map(f => flightCard(f)).join('');
+    el.innerHTML = visible.sort(compareFlightsDesc).map(f => flightCard(f, qDigits.length >= 4 ? qDigits : '')).join('');
     document.getElementById('monthNav').style.display = 'none';
     updateStats(); return;
   }
@@ -4793,7 +5037,7 @@ function dutyCodeBadgeClass(dc) {
   return 'badge-nocount';
 }
 
-function flightCard(f) {
+function flightCard(f, highlightDigits = '') {
   const isNight = parseHHMM(f.night) > 0;
   const isSim   = window.PilotLogbookSim.isSim(f);
   const crewInfo = getCrewInfo(f);
@@ -4876,7 +5120,7 @@ function flightCard(f) {
     </div>
     ${isSim ? '' : `<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
       <div style="font-size:10px;font-weight:700;color:var(--text3);letter-spacing:.5px;margin-bottom:5px">편조</div>
-      <div style="font-size:12px;color:var(--text2);line-height:1.6;white-space:pre-wrap;word-break:break-word">${crewInfo ? escHtml(crewInfo) : '—'}</div>
+      <div style="font-size:12px;color:var(--text2);line-height:1.6;white-space:pre-wrap;word-break:break-word">${crewInfo ? _crewInfoHtml(crewInfo, f.crewEmpNos, highlightDigits) : '—'}</div>
     </div>`}
     <div style="margin-top:10px">
       <div style="font-size:10px;font-weight:700;color:var(--text3);letter-spacing:.5px;margin-bottom:5px">개인 메모</div>
