@@ -10,7 +10,8 @@
 "오늘 마무리 하자" 때마다 그날 바뀐 내용을 맨 위에 추가한다.
 
 ### 2026-12-05
-- **1.0.3 심사 제출 준비** (iOS·Android 동시) → PR [#2](https://github.com/rufnek737/pilot-logbook/pull/2)
+- **1.0.3 양 스토어 심사 제출 완료** (iOS·Android 동시) → PR [#2](https://github.com/rufnek737/pilot-logbook/pull/2) (main 병합 완료)
+  - 🍎 iOS build 10 → `WAITING_FOR_REVIEW` (releaseType=MANUAL) · 🤖 Android vc7 → 프로덕션 심사 중. 둘 다 승인 후 수동 출시.
   - 편조 **사번 검색 + 이름 하이라이트**: 검색창에 사번(숫자)만 넣어도 부분검색, 결과 카드에서 일치 승무원 이름 하이라이트.
   - **Google 로그인 오류 수정**: capgo social-login `scopes` 파라미터 제거 — 11월 중순부터 Android 로그인 실패하던 문제 복구.
   - **앱 둘러보기(온보딩 투어)** + **새 기능 보기(What's New)** 추가 (메뉴 실행, 신규/버전변경 시 1회 자동).
